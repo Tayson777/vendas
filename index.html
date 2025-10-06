@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X-TAY TECHNOLOGIE — Mini Recibo (Firebase + IA)</title>
+
+<!-- Firebase SDKs -->
+<script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-firestore-compat.js"></script>
+
+<!-- libs PDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+  /* MESMO ESTILO DO SEU APP */
+  :root{--bg:#f3f4f6;--card:#fff;--accent:#0b74de;--muted:#6b7280;--border:#e6e9ef;}
+  *{box-sizing:border-box}
+  body{font-family:Arial, Helvetica, sans-serif;background:var(--bg);margin:0;padding:20px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:1100px;display:flex;gap:18px}
+  .sidebar{width:320px;background:var(--card);padding:16px;border-radius:10px;box-shadow:0 6px 18px rgba(3,3,3,.06)}
+  .main{flex:1;background:var(--card);padding:18px;border-radius:10px;box-shadow:0 6px 18px rgba(3,3,3,.06);display:none}
+  label{display:block;margin-top:10px;font-size:13px;color:var(--muted)}
+  input,select,textarea{width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;margin-top:6px}
+  button{padding:10px 12px;border-radius:8px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+  button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+  .muted{color:var(--muted);font-size:13px}
+  .small{font-size:12px;color:var(--muted)}
+  .recibo{width:300px;padding:14px;border-radius:8px;background:#fff;border:1px solid #dfe6f0;font-size:13px}
+  .recibo h3{margin:0;font-size:15px;text-align:center}
+  .actions{display:flex;gap:8px;margin-top:12px}
+  .saved-list{margin-top:12px;max-height:220px;overflow:auto}
+  .saved-item{padding:8px;border-bottom:1px solid #f3f4f7;display:flex;justify-content:space-between;align-items:center}
+  .logo{font-weight:800;font-size:16px;color:#111}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="sidebar">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+      <div class="logo">X-TAY TECHNOLOGIE</div>
+      <div class="small muted">Mini-Recibo</div>
+    </div>
+
+    <div id="auth">
+      <h1>Login / Registo</h1>
+      <label>Email</label>
+      <input id="email" placeholder="email@exemplo.com" />
+      <label>Senha</label>
+      <input id="password" type="password" placeholder="Senha" />
+      <label>Nome do Vendedor</label>
+      <input id="seller_name" placeholder="Ex: João Pereira" />
+      <label>NIF do Vendedor</label>
+      <input id="seller_nif" placeholder="Ex: 123456789" />
+      <label>Contacto (tel)</label>
+      <input id="seller_contact" placeholder="Ex: +244 912 345 678" />
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button id="btnRegister">Registrar</button>
+        <button id="btnLogin">Entrar</button>
+      </div>
+      <div id="loginMsg" class="muted small" style="margin-top:8px"></div>
+    </div>
+
+    <div id="afterLogin" style="display:none;margin-top:12px">
+      <div class="muted">Usuário: <span id="userEmail"></span></div>
+      <div class="muted">Vendedor: <strong id="userName"></strong></div>
+      <div class="muted">NIF: <strong id="userNIF"></strong></div>
+      <div class="muted">Contacto: <strong id="userContact"></strong></div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="btnNew" class="ghost">Novo recibo</button>
+        <button id="btnLogout" style="background:#b00">Sair</button>
+      </div>
+      <div style="margin-top:12px">
+        <button id="btnViewSales" style="width:100%;background:#0b74de">📊 Minhas vendas</button>
+      </div>
+      <h3 style="margin-top:12px;font-size:14px">Recibos salvos</h3>
+      <div class="saved-list" id="savedList"></div>
+    </div>
+  </aside>
+
+  <main id="main" class="main">
+    <div style="display:flex;gap:18px;align-items:flex-start;">
+      <div class="recibo" id="recibo" aria-hidden="true" style="display:none">
+        <h3>X-TAY TECHNOLOGIE</h3>
+        <div class="small muted" style="text-align:center">MINI-RECIBO COMERCIAL</div>
+        <div style="margin-top:10px">Data: <span id="r_date">--</span></div>
+        <div>Código: <span id="r_code">--</span></div>
+        <hr />
+        <div>Cliente: <span id="r_client">--</span></div>
+        <div>NIF (Cliente): <span id="r_nif_client">--</span></div>
+        <div>Produto: <span id="r_product">--</span></div>
+        <div>Quantidade: <span id="r_qty">--</span></div>
+        <div>Valor Unit.: <span id="r_unit">--</span></div>
+        <div style="margin-top:6px"><strong>Total: <span id="r_total">--</span></strong></div>
+        <hr />
+        <div>Vendedor: <span id="r_seller">--</span></div>
+        <div>NIF (Vendedor): <span id="r_nif_seller">--</span></div>
+        <div>Contacto (Vendedor): <span id="r_contact_seller">--</span></div>
+        <div class="small" style="margin-top:6px">Assinatura Digital:</div>
+        <div id="hashVal" style="word-break:break-all;font-size:12px;margin-top:6px">--</div>
+      </div>
+
+      <div style="flex:1;min-width:360px">
+        <h2>Preencher recibo (mini)</h2>
+        <label>Cliente / Profissional</label>
+        <input id="in_client" />
+        <label>NIF (Cliente)</label>
+        <input id="in_nif_client" />
+        <label>Produto</label>
+        <input id="in_product" />
+        <div style="display:flex;gap:8px">
+          <div style="flex:1">
+            <label>Quantidade</label>
+            <input id="in_qty" type="number" min="1" value="1" />
+          </div>
+          <div style="flex:1">
+            <label>Valor Unitário</label>
+            <input id="in_unit" type="number" step="0.01" value="0.00" />
+          </div>
+        </div>
+        <label>Total (calcula automático)</label>
+        <input id="in_total" readonly />
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <div style="flex:1">
+            <label>Gerador do Recibo (Vendedor)</label>
+            <input id="in_seller" placeholder="Nome do vendedor (preenchido no login)" />
+          </div>
+          <div style="width:160px">
+            <label>NIF do Vendedor</label>
+            <input id="in_nif_seller" placeholder="NIF do vendedor" />
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btnGenerate">Gerar recibo (gera + salva + baixa PDF)</button>
+          <button id="btnSave" class="ghost">Salvar (apenas histórico)</button>
+          <button id="btnSuggest" class="ghost">💡 Sugestão IA</button>
+        </div>
+        <div id="status" class="muted small" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  // ==============================
+  // CONFIG FIREBASE
+  // ==============================
+  const firebaseConfig = {
+     apiKey: "AIzaSyBZWQI2f_8gT1JLUJHobPmoE2kLFIfpVjQ",
+  authDomain: "xtayvendas.firebaseapp.com",
+  projectId: "xtayvendas"
+  storageBucket: "xtayvendas.firebasestorage.app",
+  messagingSenderId: "776673170471",
+  appId: "1:776673170471:web:892481c7377bcb81aaea02"
+   measurementId: "G-8CKFNG1S0C"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+
+  // ==============================
+  // DOM
+  // ==============================
+  const emailEl = document.getElementById('email');
+  const passEl = document.getElementById('password');
+  const nameEl = document.getElementById('seller_name');
+  const nifEl = document.getElementById('seller_nif');
+  const contactEl = document.getElementById('seller_contact');
+  const loginMsg = document.getElementById('loginMsg');
+  const authBox = document.getElementById('auth');
+  const afterLogin = document.getElementById('afterLogin');
+  const userEmail = document.getElementById('userEmail');
+  const userName = document.getElementById('userName');
+  const userNIF = document.getElementById('userNIF');
+  const userContact = document.getElementById('userContact');
+
+  const in_client = document.getElementById('in_client');
+  const in_nif_client = document.getElementById('in_nif_client');
+  const in_product = document.getElementById('in_product');
+  const in_qty = document.getElementById('in_qty');
+  const in_unit = document.getElementById('in_unit');
+  const in_total = document.getElementById('in_total');
+  const in_seller = document.getElementById('in_seller');
+  const in_nif_seller = document.getElementById('in_nif_seller');
+
+  const btnRegister = document.getElementById('btnRegister');
+  const btnLogin = document.getElementById('btnLogin');
+  const btnLogout = document.getElementById('btnLogout');
+  const btnGenerate = document.getElementById('btnGenerate');
+  const btnSave = document.getElementById('btnSave');
+  const btnSuggest = document.getElementById('btnSuggest');
+
+  // ==============================
+  // FUNÇÕES LOGIN / REGISTO FIREBASE
+  // ==============================
+  btnRegister.addEventListener('click', async () => {
+    const email = emailEl.value.trim();
+    const pass = passEl.value;
+    const name = nameEl.value.trim();
+    const nif = nifEl.value.trim();
+    const contact = contactEl.value.trim();
+    if(!email || !pass || !name || !nif || !contact){ loginMsg.textContent = 'Preencha todos os campos.'; return; }
+    try{
+      const userCred = await auth.createUserWithEmailAndPassword(email, pass);
+      await db.collection('users').doc(userCred.user.uid).set({name,nif,contact,email});
+      loginMsg.textContent = 'Registrado com sucesso! Faça login.';
+      emailEl.value = passEl.value = nameEl.value = nifEl.value = contactEl.value = '';
+    }catch(e){ loginMsg.textContent = e.message; }
+  });
+
+  btnLogin.addEventListener('click', async () => {
+    const email = emailEl.value.trim();
+    const pass = passEl.value;
+    if(!email || !pass){ loginMsg.textContent = 'Preencha email e senha.'; return; }
+    try{
+      const userCred = await auth.signInWithEmailAndPassword(email, pass);
+      const doc = await db.collection('users').doc(userCred.user.uid).get();
+      const data = doc.data();
+      showAfterLogin(data,email);
+    }catch(e){ loginMsg.textContent = e.message; }
+  });
+
+  btnLogout.addEventListener('click', async () => {
+    await auth.signOut();
+    authBox.style.display='block';
+    afterLogin.style.display='none';
+    document.getElementById('main').style.display='none';
+  });
+
+  function showAfterLogin(userObj,email){
+    authBox.style.display='none';
+    afterLogin.style.display='block';
+    document.getElementById('main').style.display='block';
+    userEmail.textContent = email;
+    userName.textContent = userObj.name;
+    userNIF.textContent = userObj.nif;
+    userContact.textContent = userObj.contact;
+    in_seller.value = userObj.name;
+    in_nif_seller.value = userObj.nif;
+  }
+
+  // ==============================
+  // CÁLCULO TOTAL
+  // ==============================
+  function calcTotal(){ const q = Number(in_qty.value||0); const u = Number(in_unit.value||0); in_total.value = (q*u).toFixed(2);}
+  in_qty.addEventListener('input',calcTotal);
+  in_unit.addEventListener('input',calcTotal);
+
+  // ==============================
+  // FUNÇÃO IA SUGESTÃO
+  // ==============================
+  btnSuggest.addEventListener('click', async ()=>{
+    const client = in_client.value.trim();
+    const product = in_product.value.trim();
+    if(!client){ alert('Digite o nome do cliente para sugestão'); return; }
+
+    // Buscar histórico no Firestore
+    const uid = auth.currentUser.uid;
+    const invoicesSnap = await db.collection('invoices').doc(uid).collection('history').get();
+    const history = invoicesSnap.docs.map(d=>d.data());
+
+    // Lógica simples de sugestão: pegar último produto ou quantidade
+    const lastInvoice = history.reverse().find(h=>h.client===client);
+    if(lastInvoice){
+      in_product.value = lastInvoice.product;
+      in_qty.value = lastInvoice.qty;
+      in_unit.value = lastInvoice.unit;
+      calcTotal();
+      document.getElementById('status').textContent = 'Sugestão IA aplicada com base no histórico do cliente.';
+    }else{
+      document.getElementById('status').textContent = 'Sem histórico para este cliente.';
+    }
+  });
+
+  // ==============================
+  // GERAR E SALVAR PDF NO FIRESTORE
+  // ==============================
+  btnGenerate.addEventListener('click', async ()=>{
+    const uid = auth.currentUser.uid;
+    const data = {
+      client: in_client.value||'--',
+      nif_client: in_nif_client.value||'--',
+      product: in_product.value||'--',
+      qty: in_qty.value||1,
+      unit: in_unit.value||0,
+      total: in_total.value||0,
+      seller: in_seller.value||'--',
+      nif_seller: in_nif_seller.value||'--',
+      date: new Date().toLocaleString(),
+      code: 'X-T
